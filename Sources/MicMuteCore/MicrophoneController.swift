@@ -221,6 +221,70 @@ public actor MicrophoneController {
     return await snapshots.allSnapshots()
   }
 
+  /// Inputs that are still muted but no longer fall inside the selected control
+  /// scope. Narrowing the scope — All System Inputs to a single device, or
+  /// repinning — leaves the departing device's mute flag set, and nothing else
+  /// in the app can reach it afterwards: native mute deliberately writes no
+  /// restoration snapshot, so the recovery paths keyed on one cannot see it.
+  /// The result is a microphone that stays silent for every application while
+  /// the toggle appears to work on the device that remains in scope.
+  ///
+  /// Reporting them is deliberately separate from clearing them. A muted
+  /// microphone is the safe state, so leaving scope must never silently open
+  /// one; the user asks for that explicitly through `clearOutOfScopeMutes`.
+  public func outOfScopeMutedDevices() async -> [AudioDeviceDescriptor] {
+    await acquireLogicalTransaction()
+    defer { releaseLogicalTransaction() }
+    return await outOfScopeMutedDevicesWithoutTransaction()
+  }
+
+  /// Restores every input reported by `outOfScopeMutedDevices`, using the same
+  /// verified transaction an in-scope Unmute uses, so a legacy stream or gain
+  /// snapshot is honored rather than bypassed. Returns the inputs that could
+  /// not be restored, each with the reason.
+  @discardableResult
+  public func clearOutOfScopeMutes() async -> [String: String] {
+    await acquireLogicalTransaction()
+    defer { releaseLogicalTransaction() }
+    var failures: [String: String] = [:]
+    for device in await outOfScopeMutedDevicesWithoutTransaction() {
+      let restored = await setMutedWithoutTransaction(
+        false,
+        reason: .toggle,
+        deviceOverride: device
+      )
+      if restored.state != .unmuted {
+        failures[device.name] = restored.detail ?? "the input could not be verified active."
+      }
+    }
+    return failures
+  }
+
+  private func outOfScopeMutedDevicesWithoutTransaction() async -> [AudioDeviceDescriptor] {
+    guard controlMode != .allInputDevices else { return [] }
+    guard let devices = try? hardware.inputDevices() else { return [] }
+    let inScopeUID: String?
+    switch controlMode {
+    case .allInputDevices: inScopeUID = nil
+    case .followSystemDefault: inScopeUID = try? hardware.defaultInputDeviceUID()
+    case .pinned(let uid): inScopeUID = uid
+    }
+    var stranded: [AudioDeviceDescriptor] = []
+    for device in devices where device.isAlive && device.uid != inScopeUID {
+      // A saved snapshot is itself unfinished business left outside the scope,
+      // whether or not the native flag is currently set.
+      if await snapshots.snapshot(for: device.uid) != nil {
+        stranded.append(device)
+        continue
+      }
+      guard device.capabilities.nativeMuteWritable,
+        (try? hardware.readNativeMute(deviceID: device.id)) == true
+      else { continue }
+      stranded.append(device)
+    }
+    return stranded
+  }
+
   private func setMutedWithoutTransaction(
     _ muted: Bool,
     reason: VolumeSnapshot.Reason,

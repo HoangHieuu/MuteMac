@@ -1148,4 +1148,88 @@ final class MicrophoneControllerTests: XCTestCase {
     XCTAssertEqual(status.mechanism, .unsupported)
     XCTAssertFalse(status.canToggle)
   }
+
+  func testNarrowingScopeReportsTheInputLeftMutedOutsideIt() async {
+    let inScope = TestDevice.nativeOnly(id: 71, uid: "in-scope", name: "In Scope Mic")
+    let departing = TestDevice.nativeOnly(id: 72, uid: "departing", name: "Departing Mic")
+    let hardware = MockAudioHardware(devices: [inScope, departing], defaultUID: inScope.uid)
+    let controller = MicrophoneController(
+      hardware: hardware,
+      snapshots: InMemoryVolumeSnapshotStore(),
+      controlMode: .allInputDevices
+    )
+    _ = await controller.setMuted(true, reason: .toggle)
+    XCTAssertTrue(hardware.nativeMute[departing.id] ?? false)
+
+    // Nothing is out of scope while every input is controlled.
+    let beforeNarrowing = await controller.outOfScopeMutedDevices()
+    XCTAssertTrue(beforeNarrowing.isEmpty)
+
+    await controller.setControlMode(.followSystemDefault)
+    let stranded = await controller.outOfScopeMutedDevices()
+
+    XCTAssertEqual(stranded.map(\.uid), [departing.uid])
+    // The departing input stays muted: leaving scope must not open a
+    // microphone on its own.
+    XCTAssertTrue(hardware.nativeMute[departing.id] ?? false)
+  }
+
+  func testClearingOutOfScopeMutesRestoresOnlyTheDepartedInput() async {
+    let inScope = TestDevice.nativeOnly(id: 73, uid: "in-scope", name: "In Scope Mic")
+    let departing = TestDevice.nativeOnly(id: 74, uid: "departing", name: "Departing Mic")
+    let hardware = MockAudioHardware(devices: [inScope, departing], defaultUID: inScope.uid)
+    let controller = MicrophoneController(
+      hardware: hardware,
+      snapshots: InMemoryVolumeSnapshotStore(),
+      controlMode: .allInputDevices
+    )
+    _ = await controller.setMuted(true, reason: .toggle)
+    await controller.setControlMode(.followSystemDefault)
+
+    let failures = await controller.clearOutOfScopeMutes()
+
+    XCTAssertTrue(failures.isEmpty)
+    XCTAssertFalse(hardware.nativeMute[departing.id] ?? true)
+    // The in-scope device keeps the mute the user actually asked for.
+    XCTAssertTrue(hardware.nativeMute[inScope.id] ?? false)
+    let remaining = await controller.outOfScopeMutedDevices()
+    XCTAssertTrue(remaining.isEmpty)
+  }
+
+  func testPinnedScopeReportsEveryOtherMutedInput() async {
+    let pinned = TestDevice.nativeOnly(id: 75, uid: "pinned", name: "Pinned Mic")
+    let other = TestDevice.nativeOnly(id: 76, uid: "other", name: "Other Mic")
+    let hardware = MockAudioHardware(devices: [pinned, other], defaultUID: pinned.uid)
+    hardware.nativeMute[other.id] = true
+    let controller = MicrophoneController(
+      hardware: hardware,
+      snapshots: InMemoryVolumeSnapshotStore(),
+      controlMode: .pinned(uid: pinned.uid)
+    )
+
+    let stranded = await controller.outOfScopeMutedDevices()
+
+    XCTAssertEqual(stranded.map(\.uid), [other.uid])
+  }
+
+  func testClearingOutOfScopeMutesReportsAnInputItCannotRestore() async {
+    let inScope = TestDevice.nativeOnly(id: 77, uid: "in-scope", name: "In Scope Mic")
+    let departing = TestDevice.nativeOnly(id: 78, uid: "departing", name: "Departing Mic")
+    let hardware = MockAudioHardware(devices: [inScope, departing], defaultUID: inScope.uid)
+    hardware.nativeMute[departing.id] = true
+    let controller = MicrophoneController(
+      hardware: hardware,
+      snapshots: InMemoryVolumeSnapshotStore(),
+      controlMode: .followSystemDefault
+    )
+    hardware.ignoreNativeWrites = true
+
+    let failures = await controller.clearOutOfScopeMutes()
+
+    XCTAssertEqual(Array(failures.keys), [departing.name])
+    // A refused restore is never reported as success, and the input stays
+    // listed so the user can retry.
+    let stillListed = await controller.outOfScopeMutedDevices()
+    XCTAssertEqual(stillListed.map(\.uid), [departing.uid])
+  }
 }

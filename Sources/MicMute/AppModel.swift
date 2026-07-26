@@ -17,6 +17,11 @@ final class AppModel: ObservableObject {
   @Published private(set) var toggleShortcutFailure: RegisteredShortcutFailure?
   @Published private(set) var isToggleShortcutRegistered = false
   @Published private(set) var holdIsActive = false
+  /// Inputs left muted outside the selected control scope. They stay muted
+  /// until the user asks for them back, but they are never left unmentioned:
+  /// an unreachable muted microphone is silent for every application while the
+  /// menu reports the in-scope device as active.
+  @Published private(set) var outOfScopeMutedNames: [String] = []
 
   let settings: SettingsStore
   let permission: PermissionManager
@@ -216,12 +221,47 @@ final class AppModel: ObservableObject {
         fields: ["error": error.localizedDescription]
       )
     }
+    let stranded = await controller.outOfScopeMutedDevices()
     guard expectedGeneration == nil || expectedGeneration == userActionGeneration else {
       return false
     }
     status = refreshed
     if let availableDevices { devices = availableDevices }
+    outOfScopeMutedNames = stranded.map(\.name).sorted()
     return true
+  }
+
+  /// Explicit user action. Narrowing the control scope never opens a
+  /// microphone on its own, so restoring these inputs has to be asked for.
+  func clearOutOfScopeMutes() {
+    guard !isBusy else { return }
+    userActionGeneration &+= 1
+    cancelScheduledHardwareRefresh()
+    isBusy = true
+    operationTask = Task {
+      let failures = await controller.clearOutOfScopeMutes()
+      await refresh(preserveLogicalMuteOnDeviceChange: false)
+      isBusy = false
+      if !failures.isEmpty {
+        let summary = failures.keys.sorted().map { "\($0): \(failures[$0] ?? "")" }
+        status.detail = appendedDetail(
+          status.detail,
+          "Some inputs outside the current scope stayed muted. " + summary.joined(separator: " ")
+        )
+      }
+      await diagnostics.record(
+        failures.isEmpty ? "out-of-scope-mutes-cleared" : "out-of-scope-mutes-partially-cleared",
+        level: failures.isEmpty ? .info : .error,
+        category: "audio",
+        fields: ["failures": String(failures.count)]
+      )
+      operationTask = nil
+    }
+  }
+
+  private func appendedDetail(_ existing: String?, _ addition: String) -> String {
+    guard let existing, !existing.isEmpty else { return addition }
+    return existing + " " + addition
   }
 
   func toggleMicrophone(source: MicrophoneAction = .manual) {

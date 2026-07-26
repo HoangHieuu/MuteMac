@@ -35,6 +35,23 @@ struct MenuBarView: View {
       }
       .disabled(!model.status.canToggle || model.isBusy || model.holdIsActive)
 
+      // An input muted outside the current scope is silent for every
+      // application while the status above reports the in-scope device as
+      // active. That contradiction has to be visible, and clearing it is an
+      // explicit choice rather than something the mode change did quietly.
+      if !model.outOfScopeMutedNames.isEmpty {
+        Text(
+          "Still muted, outside current scope: "
+            + model.outOfScopeMutedNames.joined(separator: ", ")
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        Button("Unmute Those Inputs") {
+          model.clearOutOfScopeMutes()
+        }
+        .disabled(model.isBusy || model.holdIsActive)
+      }
+
       if !model.isToggleShortcutRegistered, model.toggleShortcutFailure != nil {
         Text("Toggle shortcut unavailable — choose another in Settings.")
           .font(.caption)
