@@ -1,0 +1,11 @@
+# Harness core maintenance binary
+scripts/bin/harness
+scripts/bin/harness.exe
+.build/
+build/
+.swiftpm/
+DerivedData/
+*.xcresult
+*.dSYM/
+.DS_Store
+diagnostics-*.txt
