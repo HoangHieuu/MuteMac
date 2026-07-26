@@ -115,31 +115,19 @@ final class OverlayPresentationTests: XCTestCase {
 
   func testRendersStateCardsForVisualInspection() throws {
     let failedStatus = status(.operationFailed, detail: "The microphone rejected the change.")
+    // Render at the exact geometry the presenter uses so the checked-in
+    // preview stays a truthful record of the shipped overlay.
+    let presentations = [
+      OverlayPresentation(status: status(.unmuted), intent: .unmute, detailedErrors: true),
+      OverlayPresentation(status: status(.mutedNative), intent: .mute, detailedErrors: true),
+      OverlayPresentation(status: failedStatus, intent: .mute, detailedErrors: true),
+      OverlayPresentation(status: failedStatus, intent: .unmute, detailedErrors: true),
+    ]
     let preview = VStack(spacing: 18) {
-      OverlayView(
-        presentation: OverlayPresentation(
-          status: status(.unmuted), intent: .unmute, detailedErrors: true
-        )
-      )
-      .frame(width: 340, height: 128)
-      OverlayView(
-        presentation: OverlayPresentation(
-          status: status(.mutedNative), intent: .mute, detailedErrors: true
-        )
-      )
-      .frame(width: 340, height: 128)
-      OverlayView(
-        presentation: OverlayPresentation(
-          status: failedStatus, intent: .mute, detailedErrors: true
-        )
-      )
-      .frame(width: 340, height: 164)
-      OverlayView(
-        presentation: OverlayPresentation(
-          status: failedStatus, intent: .unmute, detailedErrors: true
-        )
-      )
-      .frame(width: 340, height: 164)
+      ForEach(Array(presentations.enumerated()), id: \.offset) { _, presentation in
+        OverlayView(presentation: presentation)
+          .frame(width: presentation.panelSize.width, height: presentation.panelSize.height)
+      }
     }
     .padding(24)
     .background(Color(red: 0.035, green: 0.039, blue: 0.046))

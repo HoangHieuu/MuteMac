@@ -79,6 +79,23 @@ struct OverlayPresentation: Equatable {
       .compactMap { $0 }
       .joined(separator: ". ")
   }
+
+  /// The single most useful token of the verification wording, shown beside the
+  /// headline. A verified result needs only the claim itself; an unverified one
+  /// needs the qualifier that says the microphone may still be live or muted,
+  /// because that is the part the user must act on. States whose headline
+  /// already carries the whole meaning get no badge rather than a restatement.
+  /// `verification` remains complete for the accessibility announcement.
+  var badgeText: String? {
+    let parts = verification.components(separatedBy: " · ")
+    guard isFailure else { return parts.first }
+    guard parts.count > 1, let qualifier = parts.last else { return nil }
+    return qualifier
+  }
+
+  var panelSize: CGSize {
+    isFailure ? CGSize(width: 344, height: 118) : CGSize(width: 288, height: 80)
+  }
 }
 
 @MainActor
@@ -101,8 +118,7 @@ final class FeedbackPresenter {
     )
     let view = OverlayView(presentation: presentation)
     let panel = NonactivatingPanel(
-      contentRect: NSRect(
-        x: 0, y: 0, width: 340, height: presentation.isFailure ? 164 : 128),
+      contentRect: NSRect(origin: .zero, size: presentation.panelSize),
       styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered,
       defer: false
@@ -120,7 +136,8 @@ final class FeedbackPresenter {
     windowController?.close()
     windowController = controller
     position(panel)
-    panel.orderFrontRegardless()
+    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    present(panel, animated: !reduceMotion)
 
     if preferences.playFeedbackSounds && !presentation.isFailure {
       let name: NSSound.Name = status.state.isVerifiedMuted ? "Tink" : "Pop"
@@ -130,18 +147,45 @@ final class FeedbackPresenter {
     let delay: Duration = presentation.isFailure ? .seconds(5) : .milliseconds(1450)
     dismissalTask = Task { [weak self, weak panel] in
       try? await Task.sleep(for: delay)
-      guard !Task.isCancelled else { return }
-      if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-        panel?.orderOut(nil)
+      guard !Task.isCancelled, let panel else { return }
+      if reduceMotion {
+        panel.orderOut(nil)
       } else {
+        var settled = panel.frame
+        settled.origin.y -= Self.entranceOffset * 0.5
         await NSAnimationContext.runAnimationGroup { context in
-          context.duration = 0.18
-          panel?.animator().alphaValue = 0
+          context.duration = 0.20
+          context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+          panel.animator().alphaValue = 0
+          panel.animator().setFrame(settled, display: true)
         }
-        try? await Task.sleep(for: .milliseconds(200))
-        panel?.orderOut(nil)
+        try? await Task.sleep(for: .milliseconds(210))
+        panel.orderOut(nil)
       }
       self?.windowController = nil
+    }
+  }
+
+  /// Rises into place instead of appearing abruptly. The offset is small and
+  /// the curve decelerates, so the movement reads as the state settling rather
+  /// than as an animation competing for attention.
+  private static let entranceOffset: CGFloat = 14
+
+  private func present(_ panel: NSPanel, animated: Bool) {
+    guard animated else {
+      panel.alphaValue = 1
+      panel.orderFrontRegardless()
+      return
+    }
+    let settled = panel.frame
+    panel.alphaValue = 0
+    panel.setFrameOrigin(CGPoint(x: settled.origin.x, y: settled.origin.y - Self.entranceOffset))
+    panel.orderFrontRegardless()
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.26
+      context.timingFunction = CAMediaTimingFunction(controlPoints: 0.17, 0.89, 0.32, 1.0)
+      panel.animator().alphaValue = 1
+      panel.animator().setFrame(settled, display: true)
     }
   }
 
@@ -168,64 +212,111 @@ private final class NonactivatingPanel: NSPanel {
 }
 
 struct OverlayView: View {
+  private static let cornerRadius: CGFloat = 20
+
   let presentation: OverlayPresentation
 
   var body: some View {
-    HStack(spacing: 0) {
-      Rectangle()
-        .fill(presentation.tone.color)
-        .frame(width: 6)
+    HStack(spacing: 13) {
+      glyph
 
-      HStack(spacing: 16) {
-        ZStack {
-          RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(presentation.tone.color.opacity(0.16))
-          Image(systemName: presentation.systemImage)
-            .font(.system(size: 28, weight: .bold))
-            .foregroundStyle(presentation.tone.color)
-            .symbolRenderingMode(.hierarchical)
-        }
-        .frame(width: 58, height: 58)
-
-        VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
           Text(presentation.headline)
-            .font(.system(size: 23, weight: .black, design: .rounded))
-            .tracking(0.5)
-            .foregroundStyle(.white)
+            .font(.system(size: 16, weight: .semibold))
+            .tracking(0.7)
             .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .layoutPriority(1)
 
-          Text(presentation.deviceName)
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(.white.opacity(0.68))
-            .lineLimit(1)
-
-          Text(presentation.verification)
-            .font(.system(size: 10, weight: .bold, design: .monospaced))
-            .tracking(0.15)
-            .foregroundStyle(presentation.tone.color)
-            .lineLimit(1)
-
-          if let detail = presentation.detail {
-            Text(detail)
-              .font(.system(size: 11, weight: .regular))
-              .foregroundStyle(.white.opacity(0.72))
-              .lineLimit(4)
+          if let badge = presentation.badgeText {
+            Text(badge)
+              .font(.system(size: 9, weight: .heavy))
+              .tracking(0.4)
+              .foregroundStyle(presentation.tone.color)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(
+                Capsule(style: .continuous).fill(presentation.tone.color.opacity(0.16))
+              )
+              .lineLimit(1)
+              .fixedSize()
           }
         }
 
-        Spacer(minLength: 0)
+        Text(presentation.deviceName)
+          .font(.system(size: 12))
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+
+        if let detail = presentation.detail {
+          Text(detail)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .lineLimit(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 1)
+        }
       }
-      .padding(.horizontal, 18)
-      .padding(.vertical, 16)
+
+      Spacer(minLength: 0)
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color(red: 0.075, green: 0.082, blue: 0.095).opacity(0.97))
-    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    .padding(.horizontal, 16)
+    .padding(.vertical, 13)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    .background(
+      LinearGradient(
+        colors: [
+          presentation.tone.color.opacity(0.12),
+          presentation.tone.color.opacity(0.02),
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+      )
+    )
+    .background(HUDBackground(cornerRadius: Self.cornerRadius))
+    .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
     .overlay {
-      RoundedRectangle(cornerRadius: 22, style: .continuous)
-        .stroke(presentation.tone.color.opacity(0.30), lineWidth: 1)
+      RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        .strokeBorder(presentation.tone.color.opacity(0.26), lineWidth: 1)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(presentation.accessibilityLabel)
+  }
+
+  private var glyph: some View {
+    ZStack {
+      Circle().fill(presentation.tone.color.opacity(0.16))
+      Circle().strokeBorder(presentation.tone.color.opacity(0.32), lineWidth: 1)
+      Image(systemName: presentation.systemImage)
+        .font(.system(size: 19, weight: .semibold))
+        .foregroundStyle(presentation.tone.color)
+        .symbolRenderingMode(.hierarchical)
+    }
+    .frame(width: 42, height: 42)
+  }
+}
+
+/// The system HUD material, so the overlay sits in the desktop the way the
+/// volume and brightness indicators do instead of as an opaque slab. Corner
+/// masking happens on the layer because behind-window blending ignores a
+/// SwiftUI clip shape.
+private struct HUDBackground: NSViewRepresentable {
+  let cornerRadius: CGFloat
+
+  func makeNSView(context: Context) -> NSVisualEffectView {
+    let view = NSVisualEffectView()
+    view.material = .hudWindow
+    view.blendingMode = .behindWindow
+    view.state = .active
+    view.wantsLayer = true
+    view.layer?.cornerCurve = .continuous
+    view.layer?.masksToBounds = true
+    view.layer?.cornerRadius = cornerRadius
+    return view
+  }
+
+  func updateNSView(_ view: NSVisualEffectView, context: Context) {
+    view.layer?.cornerRadius = cornerRadius
   }
 }
