@@ -100,7 +100,7 @@ struct OverlayPresentation: Equatable {
   /// icon-only equivalent and silence there would be the false safety the
   /// product exists to prevent.
   var panelSize: CGSize {
-    isFailure ? CGSize(width: 344, height: 118) : CGSize(width: 124, height: 124)
+    isFailure ? CGSize(width: 396, height: 124) : CGSize(width: 124, height: 124)
   }
 }
 
@@ -135,7 +135,14 @@ final class FeedbackPresenter {
     panel.hasShadow = true
     panel.ignoresMouseEvents = true
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-    panel.contentViewController = NSHostingController(rootView: view)
+    // Host the content directly and set the size explicitly. Assigning
+    // contentViewController lets AppKit resize the window to the SwiftUI
+    // fitting size, which silently discarded the requested geometry and left
+    // the panel too narrow to show its own message.
+    let hostingView = NSHostingView(rootView: view)
+    hostingView.frame = NSRect(origin: .zero, size: presentation.panelSize)
+    panel.contentView = hostingView
+    panel.setContentSize(presentation.panelSize)
     panel.setAccessibilityLabel(presentation.accessibilityLabel)
 
     let controller = NSWindowController(window: panel)
