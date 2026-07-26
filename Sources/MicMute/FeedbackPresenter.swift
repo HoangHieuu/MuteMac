@@ -164,14 +164,7 @@ final class FeedbackPresenter {
       if reduceMotion {
         panel.orderOut(nil)
       } else {
-        var settled = panel.frame
-        settled.origin.y -= Self.entranceOffset * 0.5
-        await NSAnimationContext.runAnimationGroup { context in
-          context.duration = 0.20
-          context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-          panel.animator().alphaValue = 0
-          panel.animator().setFrame(settled, display: true)
-        }
+        Self.startDismissAnimation(panel)
         try? await Task.sleep(for: .milliseconds(210))
         panel.orderOut(nil)
       }
@@ -183,6 +176,23 @@ final class FeedbackPresenter {
   /// the curve decelerates, so the movement reads as the state settling rather
   /// than as an animation competing for attention.
   private static let entranceOffset: CGFloat = 14
+
+  /// Deliberately synchronous. In an async context the compiler resolves
+  /// `runAnimationGroup` to the `@escaping`, nonisolated async overload, and
+  /// sending this main-actor closure across that boundary is a data race under
+  /// strict concurrency. From a synchronous body only the non-escaping overload
+  /// is viable, so the animation stays on the main actor. The caller awaits the
+  /// duration itself rather than the animation's completion handler.
+  private static func startDismissAnimation(_ panel: NSPanel) {
+    var settled = panel.frame
+    settled.origin.y -= entranceOffset * 0.5
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.20
+      context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+      panel.animator().alphaValue = 0
+      panel.animator().setFrame(settled, display: true)
+    }
+  }
 
   private func present(_ panel: NSPanel, animated: Bool) {
     guard animated else {
