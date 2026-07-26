@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a reproducible MicMute defect
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include audio, typed content, credentials, or sensitive meeting information.
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac model
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Microphone category and transport
+      description: Built-in, Bluetooth, USB, virtual, aggregate, or multichannel. Redact serial numbers.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Actual and expected verified state
+    validations:
+      required: true
+  - type: dropdown
+    id: mechanism
+    attributes:
+      label: Displayed mechanism
+      options: [Native mute, Master-volume fallback, Per-channel fallback, Unsupported, Unknown]
+    validations:
+      required: true

@@ -1,0 +1,30 @@
+name: Device compatibility result
+description: Contribute a redacted hardware result
+title: "[Device]: "
+labels: [compatibility]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device model and transport
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS and Mac model
+    validations:
+      required: true
+  - type: textarea
+    id: capability
+    attributes:
+      label: Probe capability output
+      description: Remove full UIDs and serial numbers.
+    validations:
+      required: true
+  - type: textarea
+    id: matrix
+    attributes:
+      label: Toggle, hold, disconnect, reconnect, sleep/wake, and restoration results
+    validations:
+      required: true

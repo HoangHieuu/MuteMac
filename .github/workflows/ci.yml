@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version
+      - name: Swift format
+        run: xcrun swift-format lint --recursive Sources Tests Package.swift
+      - name: Unit and integration tests
+        run: swift test --parallel -Xswiftc -warnings-as-errors
+      - name: Privacy audit
+        run: ./scripts/privacy-audit.sh
+      - name: Build app bundle
+        run: ./scripts/build-app.sh
