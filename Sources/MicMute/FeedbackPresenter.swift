@@ -93,8 +93,14 @@ struct OverlayPresentation: Equatable {
     return qualifier
   }
 
+  /// A verified result is a glyph alone: green microphone for live, red
+  /// crossed-out microphone for muted. The shape and colour say it faster than
+  /// a sentence can be read in the second and a half the overlay is on screen.
+  /// A failure keeps its wording, because "the mute did not take" has no
+  /// icon-only equivalent and silence there would be the false safety the
+  /// product exists to prevent.
   var panelSize: CGSize {
-    isFailure ? CGSize(width: 344, height: 118) : CGSize(width: 288, height: 80)
+    isFailure ? CGSize(width: 344, height: 118) : CGSize(width: 124, height: 124)
   }
 }
 
@@ -212,11 +218,52 @@ private final class NonactivatingPanel: NSPanel {
 }
 
 struct OverlayView: View {
-  private static let cornerRadius: CGFloat = 20
-
   let presentation: OverlayPresentation
 
+  private var cornerRadius: CGFloat { presentation.isFailure ? 20 : 30 }
+
   var body: some View {
+    Group {
+      if presentation.isFailure {
+        explainedState
+      } else {
+        verifiedState
+      }
+    }
+    .background(
+      LinearGradient(
+        colors: [
+          presentation.tone.color.opacity(0.12),
+          presentation.tone.color.opacity(0.02),
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+      )
+    )
+    .background(HUDBackground(cornerRadius: cornerRadius))
+    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    .overlay {
+      RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        .strokeBorder(presentation.tone.color.opacity(0.26), lineWidth: 1)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(presentation.accessibilityLabel)
+  }
+
+  /// Nothing but the glyph. The accessibility label above still carries the
+  /// full state, verification, and device name for VoiceOver.
+  private var verifiedState: some View {
+    Image(systemName: presentation.systemImage)
+      .font(.system(size: 52, weight: .semibold))
+      .foregroundStyle(presentation.tone.color)
+      // Monochrome, not hierarchical: hierarchical rendering fades the
+      // microphone body and leaves only the slash at full strength, so the
+      // muted glyph read as weaker than the live one instead of its equal.
+      .symbolRenderingMode(.monochrome)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private var explainedState: some View {
     HStack(spacing: 13) {
       glyph
 
@@ -264,24 +311,6 @@ struct OverlayView: View {
     .padding(.horizontal, 16)
     .padding(.vertical, 13)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    .background(
-      LinearGradient(
-        colors: [
-          presentation.tone.color.opacity(0.12),
-          presentation.tone.color.opacity(0.02),
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-      )
-    )
-    .background(HUDBackground(cornerRadius: Self.cornerRadius))
-    .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-    .overlay {
-      RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-        .strokeBorder(presentation.tone.color.opacity(0.26), lineWidth: 1)
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(presentation.accessibilityLabel)
   }
 
   private var glyph: some View {
