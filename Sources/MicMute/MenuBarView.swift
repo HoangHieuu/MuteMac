@@ -1,6 +1,12 @@
 import MicMuteCore
 import SwiftUI
 
+/// The menu is status, action, settings, quit. Everything explanatory — the
+/// selected mechanism, both shortcut combinations, the Input Monitoring
+/// rationale, setup, and device refresh — already lives in the Settings
+/// window, so repeating it here only buried the one control the user opened
+/// the menu to reach. Warnings still appear, because a privacy utility may
+/// never quietly hide an incomplete or failed result.
 struct MenuBarView: View {
   @ObservedObject var model: AppModel
   @ObservedObject var permission: PermissionManager
@@ -13,14 +19,11 @@ struct MenuBarView: View {
         Text(model.controlledDeviceName)
           .font(.caption)
           .foregroundStyle(.secondary)
-        Text(model.status.mechanism.displayName)
-          .font(.caption2)
-          .foregroundStyle(.secondary)
         if let detail = model.status.detail {
           Text(detail)
             .font(.caption2)
             .foregroundStyle(.secondary)
-            .lineLimit(5)
+            .lineLimit(2)
         }
       }
       .accessibilityElement(children: .combine)
@@ -32,48 +35,23 @@ struct MenuBarView: View {
       }
       .disabled(!model.status.canToggle || model.isBusy || model.holdIsActive)
 
-      if model.isToggleShortcutRegistered {
-        Label(
-          "Toggle shortcut active: \(model.settings.preferences.toggleShortcut.displayName)",
-          systemImage: "keyboard.fill"
-        )
-      } else if let failure = model.toggleShortcutFailure {
-        Label("Toggle shortcut unavailable", systemImage: "exclamationmark.triangle.fill")
-        Text(failure.localizedDescription)
+      if !model.isToggleShortcutRegistered, model.toggleShortcutFailure != nil {
+        Text("Toggle shortcut unavailable — choose another in Settings.")
           .font(.caption)
           .foregroundStyle(.secondary)
       }
 
       if !permission.inputMonitoringGranted {
-        Label("Hold-to-mute unavailable", systemImage: "keyboard.badge.ellipsis")
-        Text(
-          "The toggle shortcut works without Input Monitoring. Grant this permission only to use the hold shortcut."
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        Button("Enable Hold Shortcut…") {
+        Button("Enable Hold-to-Mute…") {
           model.permission.openSystemSettings()
         }
       }
 
       Divider()
 
-      Text("Hold to mute: \(model.settings.preferences.holdShortcut.displayName)")
-
-      Divider()
-
-      Button("Open Settings…") {
+      Button("Settings…") {
         model.presentSettings()
       }
-      Button("Run Setup Again…") {
-        model.presentOnboarding()
-      }
-      Button("Refresh Microphones") {
-        Task { await model.refresh(preserveLogicalMuteOnDeviceChange: false) }
-      }
-
-      Divider()
-
       Button("Quit MicMute") {
         NSApplication.shared.terminate(nil)
       }
